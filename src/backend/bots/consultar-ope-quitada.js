@@ -5,6 +5,7 @@ const fileUtils = require("../utils/file-utils");
 const pptUtils = require("../utils/puppeteer-utils");
 const navUtils = require("../utils/navigation-utils");
 const logger = require("../utils/logger");
+const { iniciarNavegadorComDiagnostico } = require("../utils/browser-launcher");
 const { dialog } = require("electron");
 
 /**
@@ -30,11 +31,15 @@ async function executarConsultaOPEQuitada(configPerfil, caminhoExcel, diretorioS
         logTotal(`   ✅ ${dados.length} linhas encontradas.`);
 
         logTotal("🌍 Abrindo navegador...");
-        browser = await puppeteer.launch({ 
-            headless: false, 
-            defaultViewport: null, 
-            args: ["--start-maximized"] 
-        });
+        browser = await iniciarNavegadorComDiagnostico(
+            puppeteer,
+            {
+                headless: false,
+                defaultViewport: null,
+                args: ["--start-maximized"]
+            },
+            { nomeBot: configPerfil.nome, logTotal }
+        );
         const page = (await browser.pages())[0] || await browser.newPage();
 
         logTotal("🔐 Acessando ao portal para Login...");

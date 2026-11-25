@@ -1,23 +1,40 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-function gravarLogSistema(mensagem) {
-    const dataHoje = new Date().toISOString().split('T')[0]; // 2024-01-26
-    const pastaLogs = path.join(process.cwd(), 'logs');
-    
-    // Cria pasta logs se não existir
-    if (!fs.existsSync(pastaLogs)) {
-        fs.mkdirSync(pastaLogs, { recursive: true });
+function obterPastaLogs() {
+    const pastaPrincipal = path.join(process.cwd(), 'logs');
+    try {
+        if (!fs.existsSync(pastaPrincipal)) {
+            fs.mkdirSync(pastaPrincipal, { recursive: true });
+        }
+        return pastaPrincipal;
+    } catch (erro) {
+        const pastaFallback = path.join(os.tmpdir(), 'automator_gfin_logs');
+        try {
+            if (!fs.existsSync(pastaFallback)) {
+                fs.mkdirSync(pastaFallback, { recursive: true });
+            }
+            return pastaFallback;
+        } catch (erroFallback) {
+            return os.tmpdir();
+        }
     }
+}
+
+function gravarLogSistema(mensagem) {
+    const dataHoje = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+    const pastaLogs = obterPastaLogs();
 
     const hora = new Date().toLocaleTimeString();
     const linhaLog = `[${hora}] ${mensagem}\n`;
     const arquivoLog = path.join(pastaLogs, `sistema-${dataHoje}.log`);
 
-    // Adiciona ao final do arquivo
-    fs.appendFile(arquivoLog, linhaLog, (err) => {
-        if (err) console.error('Falha ao gravar log em disco:', err);
-    });
+    try {
+        fs.appendFileSync(arquivoLog, linhaLog, 'utf8');
+    } catch (err) {
+        console.error('Falha ao gravar log em disco:', err);
+    }
 }
 
-module.exports = { gravarLogSistema };
+module.exports = { gravarLogSistema, obterPastaLogs };

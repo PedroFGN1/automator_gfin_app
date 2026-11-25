@@ -3,6 +3,7 @@ const path = require('path');
 const ExcelJS = require('exceljs');
 const JSZip = require('jszip');
 const puppeteer = require('puppeteer');
+const { iniciarNavegadorComDiagnostico } = require('./browser-launcher');
 
 const MAPA_TIPO_PARA_GUIA = {
     'Restituição de Fiança': 'guia_fianca',
@@ -702,7 +703,11 @@ function montarHtmlRelatorio(processos, falhas, configPerfil) {
 
 async function exportarPdfRelatorio(caminhoArquivo, processos, falhas, configPerfil) {
     const html = montarHtmlRelatorio(processos, falhas, configPerfil);
-    const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+    const browser = await iniciarNavegadorComDiagnostico(
+        puppeteer,
+        { headless: true, args: ['--no-sandbox'] },
+        { nomeBot: 'restituicao-exporter' }
+    );
     try {
         const page = await browser.newPage();
         await page.setContent(html, { waitUntil: 'load' });

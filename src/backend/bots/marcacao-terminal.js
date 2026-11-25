@@ -7,6 +7,7 @@ const fileUtils = require('../utils/file-utils');
 const terminalUtils = require('../utils/terminal-utils');
 const navUtils = require('../utils/navigation-utils');
 const logger = require('../utils/logger');
+const { iniciarNavegadorComDiagnostico } = require('../utils/browser-launcher');
 
 // --- FUNÇÃO HELPER PARA DIALOG ---
 async function exibirDialogContinuacao(mainWindow, params) {
@@ -322,11 +323,15 @@ async function executarMarcacaoTerminal(configPerfil, caminhoExcel, diretorioSai
 
         // 3. Abrir Navegador
         logTotal('🌍 Abrindo navegador...');
-        browser = await puppeteer.launch({ 
-            headless: false, 
-            defaultViewport: null, 
-            args: ['--start-maximized'] 
-        });
+        browser = await iniciarNavegadorComDiagnostico(
+            puppeteer,
+            {
+                headless: false,
+                defaultViewport: null,
+                args: ['--start-maximized']
+            },
+            { nomeBot: configPerfil.nome, logTotal }
+        );
         const page = await browser.newPage();
 
         // 4. Login Manual (Padrão do projeto)

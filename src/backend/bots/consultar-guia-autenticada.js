@@ -6,6 +6,7 @@ const fileUtils = require('../utils/file-utils.js');
 const angUtils = require('../utils/angular-utils.js');
 const navUtils = require('../utils/navigation-utils.js');
 const logger = require('../utils/logger.js');
+const { iniciarNavegadorComDiagnostico } = require('../utils/browser-launcher');
 
 puppeteer.use(StealthPlugin());
 
@@ -384,11 +385,15 @@ async function executarConsultaGuiaAutenticada(configPerfil, caminhoExcel, diret
             return { sucesso: true, resumo: { qtdSucesso: 0, qtdErro: 0 } };
         }
 
-        browser = await puppeteer.launch({
-            headless: false,
-            defaultViewport: null,
-            args: ['--start-maximized']
-        });
+        browser = await iniciarNavegadorComDiagnostico(
+            puppeteer,
+            {
+                headless: false,
+                defaultViewport: null,
+                args: ['--start-maximized']
+            },
+            { nomeBot: configPerfil.nome, logTotal }
+        );
 
         const page = (await browser.pages())[0] || await browser.newPage();
         if (typeof page.setDefaultTimeout === 'function') {

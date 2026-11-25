@@ -6,6 +6,7 @@ const fileUtils = require('../utils/file-utils.js');
 const angUtils = require('../utils/angular-utils.js');
 const navUtils = require('../utils/navigation-utils.js');
 const logger = require('../utils/logger.js');
+const { iniciarNavegadorComDiagnostico } = require('../utils/browser-launcher');
 
 puppeteer.use(StealthPlugin());
 
@@ -478,11 +479,15 @@ async function executarEmissaoGuiaDeposito(configPerfil, caminhoExcel, diretorio
 
         const config = obterConfig(configPerfil);
         logTotal('🌍 Abrindo navegador...');
-        browser = await puppeteer.launch({
-            headless: false,
-            defaultViewport: null,
-            args: ['--start-maximized']
-        });
+        browser = await iniciarNavegadorComDiagnostico(
+            puppeteer,
+            {
+                headless: false,
+                defaultViewport: null,
+                args: ['--start-maximized']
+            },
+            { nomeBot: configPerfil.nome, logTotal }
+        );
 
         const page = (await browser.pages())[0] || await browser.newPage();
         const helper = new AngularHelper(page);

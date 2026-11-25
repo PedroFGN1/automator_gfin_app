@@ -3,6 +3,7 @@ const path = require('path');
 const ExcelJS = require('exceljs');
 const puppeteer = require('puppeteer');
 const navUtils = require('./navigation-utils.js');
+const { iniciarNavegadorComDiagnostico } = require('./browser-launcher');
 
 const MAPA_CHAVE_PADRAO = {
     processo_sei: { stdKey: 'PROCESSO_SEI', defaultHeader: 'Processo SEI', width: 22 },
@@ -425,10 +426,14 @@ async function exportarPdfHonorarios(caminhoArquivo, resultadoExtracao) {
     let browser = null;
 
     try {
-        browser = await puppeteer.launch({
-            headless: 'new',
-            args: ['--no-sandbox', '--disable-setuid-sandbox']
-        });
+        browser = await iniciarNavegadorComDiagnostico(
+            puppeteer,
+            {
+                headless: 'new',
+                args: ['--no-sandbox', '--disable-setuid-sandbox']
+            },
+            { nomeBot: 'honorarios-exporter' }
+        );
         const page = await browser.newPage();
         await page.setContent(html, { waitUntil: 'load' });
         await page.pdf({

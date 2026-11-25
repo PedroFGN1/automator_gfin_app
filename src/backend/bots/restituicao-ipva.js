@@ -4,6 +4,7 @@ const fileUtils = require('../utils/file-utils');
 const pptUtils = require('../utils/puppeteer-utils');
 const navUtils = require('../utils/navigation-utils');
 const logger = require('../utils/logger');
+const { iniciarNavegadorComDiagnostico } = require('../utils/browser-launcher');
 const { dialog } = require('electron');
 const { config } = require('process');
 
@@ -34,11 +35,15 @@ async function executarRestituicaoIPVA(configPerfil, caminhoExcel, diretorioSaid
 
         // 3. Abrir Navegador
         logTotal('🌍 Abrindo navegador...');
-        browser = await puppeteer.launch({ 
-            headless: false, 
-            defaultViewport: null, 
-            args: ['--start-maximized'] 
-        });
+        browser = await iniciarNavegadorComDiagnostico(
+            puppeteer,
+            {
+                headless: false,
+                defaultViewport: null,
+                args: ['--start-maximized']
+            },
+            { nomeBot: configPerfil.nome, logTotal }
+        );
         const page = await browser.newPage();
 
         // 4. Login Manual (Handshake)

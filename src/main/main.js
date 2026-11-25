@@ -3,6 +3,14 @@ const path = require('node:path');
 const fs = require('fs');
 const logger = require('../backend/utils/logger');
 
+process.on('uncaughtException', (err) => {
+  logger.gravarLogSistema(`[MAIN][uncaughtException] ${err && err.stack ? err.stack : err}`);
+});
+
+process.on('unhandledRejection', (reason) => {
+  logger.gravarLogSistema(`[MAIN][unhandledRejection] ${reason && reason.stack ? reason.stack : reason}`);
+});
+
 const botRestituicao_Fianca_ICMS_ITCD = require('../backend/bots/restituicao-fianca_icms_itcd');
 const botRestituicaoIPVA = require('../backend/bots/restituicao-ipva');
 const botMarcacaoTerminal = require('../backend/bots/marcacao-terminal');

@@ -12,6 +12,7 @@ const fileUtils = require('../utils/file-utils.js');
 const angUtils = require('../utils/angular-utils.js');
 const navUtils = require('../utils/navigation-utils.js');
 const logger = require('../utils/logger.js');
+const { iniciarNavegadorComDiagnostico } = require('../utils/browser-launcher');
 const { extrairCertidoes } = require('../utils/certidaoExtractor.js');
 
 puppeteer.use(StealthPlugin());
@@ -544,11 +545,15 @@ async function executarConsultaCND(configPerfil, caminhosPdf, diretorioSaida, en
         }
         logTotal(`📋   ${consolidado.documentos.length} CPF/CNPJ unico(s) sera(o) consultado(s).`);
 
-        browser = await puppeteer.launch({
-            headless: false,
-            defaultViewport: null,
-            args: ['--start-maximized']
-        });
+        browser = await iniciarNavegadorComDiagnostico(
+            puppeteer,
+            {
+                headless: false,
+                defaultViewport: null,
+                args: ['--start-maximized']
+            },
+            { nomeBot: configPerfil.nome, logTotal }
+        );
 
         const page = (await browser.pages())[0] || await browser.newPage();
         if (typeof page.setDefaultTimeout === 'function') {

@@ -4,6 +4,7 @@ const fileUtils = require('../utils/file-utils');
 const pptUtils = require('../utils/puppeteer-utils');
 const navUtils = require('../utils/navigation-utils');
 const logger = require('../utils/logger');
+const { iniciarNavegadorComDiagnostico } = require('../utils/browser-launcher');
 const { dialog } = require('electron');
 
 
@@ -34,11 +35,15 @@ async function executarCadastroDocumento(configPerfil, caminhoExcel, diretorioSa
 
         // 3. Abrir Navegador
         logTotal('🌍 Abrindo navegador...');
-        browser = await puppeteer.launch({ 
-            headless: false, 
-            defaultViewport: null, 
-            args: ['--start-maximized'] 
-        });
+        browser = await iniciarNavegadorComDiagnostico(
+            puppeteer,
+            {
+                headless: false,
+                defaultViewport: null,
+                args: ['--start-maximized']
+            },
+            { nomeBot: configPerfil.nome, logTotal }
+        );
         const pages = await browser.pages();
         const page = pages.length > 0 ? pages[0] : await browser.newPage();
 

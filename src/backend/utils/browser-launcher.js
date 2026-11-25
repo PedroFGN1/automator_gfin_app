@@ -28,6 +28,31 @@ const ENV_CHAVES_DIAGNOSTICO = [
     'NODE_ENV'
 ];
 
+const ARGS_ESTABILIDADE_CORPORATIVA = [
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--disable-sync',
+    '--disable-gpu',
+    '--disable-dev-shm-usage',
+    '--no-sandbox',
+    '--disable-setuid-sandbox'
+];
+
+const TIMEOUT_LAUNCH_PADRAO_MS = 60000;
+
+function montarOpcoesLaunch(launchOptions = {}) {
+    const argsUsuario = Array.isArray(launchOptions.args) ? launchOptions.args : [];
+    const argsMesclados = Array.from(new Set([...argsUsuario, ...ARGS_ESTABILIDADE_CORPORATIVA]));
+
+    return {
+        ...launchOptions,
+        timeout: Number.isFinite(launchOptions.timeout) ? launchOptions.timeout : TIMEOUT_LAUNCH_PADRAO_MS,
+        waitForInitialPage: launchOptions.waitForInitialPage !== undefined ? launchOptions.waitForInitialPage : false,
+        args: argsMesclados
+    };
+}
+
 function sanitizarNomeArquivo(nome) {
     return String(nome || 'bot')
         .normalize('NFD')
@@ -243,6 +268,13 @@ function executarComandoProbe(comando, args, opcoes = {}) {
         const matarProcesso = () => {
             if (!child || child.killed) return;
             try {
+                if (process.platform === 'win32' && child.pid) {
+                    spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+                        windowsHide: true,
+                        stdio: 'ignore'
+                    });
+                    return;
+                }
                 child.kill('SIGTERM');
             } catch (e) {}
             setTimeout(() => {
@@ -486,18 +518,32 @@ async function iniciarNavegadorComDiagnostico(puppeteerLib, launchOptions = {}, 
     const testeLoopback = await testarLoopbackLocal();
     registrar(`Teste bind loopback 127.0.0.1: ${JSON.stringify(testeLoopback)}`);
 
-    registrar(`Launch options: ${JSON.stringify(launchOptions)}`);
+    const opcoesEfetivas = montarOpcoesLaunch(launchOptions);
+    registrar(`Launch options (originais): ${JSON.stringify(launchOptions)}`);
+    registrar(`Launch options (efetivas): ${JSON.stringify(opcoesEfetivas)}`);
     registrar('--- Iniciando puppeteer.launch() ---');
 
     // Grava antes do launch para garantir registro mesmo em travamento/fechamento abrupto
     salvarArquivo();
 
-    logger.gravarLogSistema(`[DEBUG-NAVEGADOR][${nomeBot}] Iniciando navegador. Relatorio: ${caminhoArquivoDebug}`);
+    if (typeof logger.gravarLogSistema === 'function') {
+        logger.gravarLogSistema(`[DEBUG-NAVEGADOR][${nomeBot}] Iniciando navegador. Relatorio: ${caminhoArquivoDebug}`);
+    }
 
-    const inicioLaunch = Date.now();
-    try {
-        const browser = await puppeteerLib.launch(launchOptions);
-        const duracaoMs = Date.now() - inicioLaunch;
+    const finalizarBrowserComSucesso = async (browser, inicioMs, origemTentativa, tempProfileFallback = null) => {
+        const duracaoMs = Date.now() - inicioMs;
+
+        if (typeof browser.pages === 'function') {
+            try {
+                const paginas = await browser.pages();
+                if (paginas.length === 0 && typeof browser.newPage === 'function') {
+                    registrar('Nenhuma aba inicial detectada apos launch; criando aba via browser.newPage()...');
+                    await browser.newPage();
+                }
+            } catch (erroPagina) {
+                registrar(`Aviso ao verificar/criar aba inicial: ${erroPagina && erroPagina.message ? erroPagina.message : erroPagina}`);
+            }
+        }
 
         let pid = null;
         let wsEndpoint = null;
@@ -509,6 +555,9 @@ async function iniciarNavegadorComDiagnostico(puppeteerLib, launchOptions = {}, 
                 proc.on('exit', (code, signal) => {
                     registrar(`[EVENTO] Processo do navegador encerrou (code=${code}, signal=${signal})`);
                     salvarArquivo();
+                    if (tempProfileFallback) {
+                        try { fs.rmSync(tempProfileFallback, { recursive: true, force: true }); } catch (e) {}
+                    }
                 });
                 proc.on('error', (err) => {
                     registrar(`[EVENTO] Erro no processo do navegador: ${err && err.message ? err.message : err}`);
@@ -525,7 +574,7 @@ async function iniciarNavegadorComDiagnostico(puppeteerLib, launchOptions = {}, 
             versaoBrowser = typeof browser.version === 'function' ? await browser.version() : null;
         } catch (e) {}
 
-        registrar(`SUCESSO ao iniciar navegador em ${duracaoMs}ms | PID=${pid} | Versao=${versaoBrowser} | WS=${wsEndpoint}`);
+        registrar(`SUCESSO (${origemTentativa}) ao iniciar navegador em ${duracaoMs}ms | PID=${pid} | Versao=${versaoBrowser} | WS=${wsEndpoint}`);
         salvarArquivo();
 
         if (typeof browser.on === 'function') {
@@ -536,9 +585,15 @@ async function iniciarNavegadorComDiagnostico(puppeteerLib, launchOptions = {}, 
         }
 
         return browser;
+    };
+
+    const inicioLaunch = Date.now();
+    try {
+        const browser = await puppeteerLib.launch(opcoesEfetivas);
+        return await finalizarBrowserComSucesso(browser, inicioLaunch, 'puppeteer-padrao');
     } catch (erro) {
         const duracaoMs = Date.now() - inicioLaunch;
-        registrar(`FALHA ao iniciar navegador apos ${duracaoMs}ms`);
+        registrar(`FALHA (puppeteer-padrao) ao iniciar navegador apos ${duracaoMs}ms`);
         registrar(`Erro Name: ${erro && erro.name ? erro.name : 'desconhecido'}`);
         registrar(`Erro Code: ${erro && erro.code ? erro.code : 'nenhum'}`);
         registrar(`Erro Message: ${erro && erro.message ? erro.message : String(erro)}`);
@@ -547,6 +602,48 @@ async function iniciarNavegadorComDiagnostico(puppeteerLib, launchOptions = {}, 
         }
         registrar(`Erro Stack:\n${erro && erro.stack ? erro.stack : '<sem stack>'}`);
         salvarArquivo();
+
+        // Tentativa de fallback: usar navegador instalado no sistema (Chrome/Edge) com perfil temporario isolado
+        const tentarFallbackSistema = contexto.permitirFallbackSistema !== false
+            && !launchOptions.executablePath
+            && Array.isArray(navegadoresSistema)
+            && navegadoresSistema.length > 0;
+
+        if (tentarFallbackSistema) {
+            const navegadorFallback = navegadoresSistema[0];
+            const tempProfileFallback = path.join(os.tmpdir(), `automator_gfin_profile_${process.pid}_${Date.now()}`);
+            registrar(`--- Tentando fallback com navegador do sistema: ${navegadorFallback.nome} (${navegadorFallback.caminho}) ---`);
+            if (logTotal) {
+                logTotal(`⚠️ Navegador interno falhou (${erro.message}). Tentando fallback com ${navegadorFallback.nome}...`);
+            }
+            salvarArquivo();
+
+            const inicioFallback = Date.now();
+            try {
+                fs.mkdirSync(tempProfileFallback, { recursive: true });
+                const opcoesFallback = {
+                    ...opcoesEfetivas,
+                    executablePath: navegadorFallback.caminho,
+                    userDataDir: tempProfileFallback
+                };
+                const browserFallback = await puppeteerLib.launch(opcoesFallback);
+                if (logTotal) {
+                    logTotal(`✅ Navegador iniciado com sucesso via fallback (${navegadorFallback.nome}).`);
+                }
+                return await finalizarBrowserComSucesso(
+                    browserFallback,
+                    inicioFallback,
+                    `fallback:${navegadorFallback.nome}`,
+                    tempProfileFallback
+                );
+            } catch (erroFallback) {
+                const duracaoFallbackMs = Date.now() - inicioFallback;
+                registrar(`FALHA no fallback (${navegadorFallback.nome}) apos ${duracaoFallbackMs}ms: ${erroFallback && erroFallback.message ? erroFallback.message : erroFallback}`);
+                registrar(`Stack Fallback:\n${erroFallback && erroFallback.stack ? erroFallback.stack : '<sem stack>'}`);
+                try { fs.rmSync(tempProfileFallback, { recursive: true, force: true }); } catch (e) {}
+                salvarArquivo();
+            }
+        }
 
         if (executarProbes) {
             registrar('--- Executando probes diagnosticos pos-falha ---');
@@ -566,7 +663,7 @@ async function iniciarNavegadorComDiagnostico(puppeteerLib, launchOptions = {}, 
             logTotal(msgResumo);
             logTotal(msgArquivo);
             logTotal(`👉 Envie este arquivo de debug para analise tecnica.`);
-        } else {
+        } else if (typeof logger.gravarLogSistema === 'function') {
             logger.gravarLogSistema(`[DEBUG-NAVEGADOR][${nomeBot}] ${msgResumo}`);
             logger.gravarLogSistema(`[DEBUG-NAVEGADOR][${nomeBot}] ${msgArquivo}`);
         }
@@ -581,6 +678,7 @@ async function iniciarNavegadorComDiagnostico(puppeteerLib, launchOptions = {}, 
 
 module.exports = {
     iniciarNavegadorComDiagnostico,
+    montarOpcoesLaunch,
     sanitizarValorEnv,
     coletarVariaveisAmbiente,
     inspecionarExecutavel,

@@ -52,6 +52,7 @@ describe('browser-launcher', () => {
             process: () => ({ pid: 43210, on: jest.fn() }),
             wsEndpoint: () => 'ws://127.0.0.1:9222/devtools/browser/abc',
             version: async () => 'Chrome/130.0.0.0',
+            pages: jest.fn().mockResolvedValue([{}]),
             on: jest.fn()
         };
         const fakePuppeteer = {
@@ -66,14 +67,24 @@ describe('browser-launcher', () => {
         );
 
         expect(browser).toBe(fakeBrowser);
-        expect(fakePuppeteer.launch).toHaveBeenCalledWith({ headless: false, args: ['--start-maximized'] });
+        expect(fakePuppeteer.launch).toHaveBeenCalledWith(expect.objectContaining({
+            headless: false,
+            timeout: 60000,
+            waitForInitialPage: false,
+            args: expect.arrayContaining([
+                '--start-maximized',
+                '--disable-background-networking',
+                '--disable-gpu',
+                '--no-sandbox'
+            ])
+        }));
 
         const arquivos = fs.readdirSync(tempLogsDir).filter((f) => f.startsWith('debug-navegador-teste-sucesso-'));
         expect(arquivos).toHaveLength(1);
 
         const conteudo = fs.readFileSync(path.join(tempLogsDir, arquivos[0]), 'utf8');
         expect(conteudo).toContain('RELATORIO DE DIAGNOSTICO DE INICIALIZACAO DO NAVEGADOR');
-        expect(conteudo).toContain('SUCESSO ao iniciar navegador');
+        expect(conteudo).toContain('SUCESSO (puppeteer-padrao) ao iniciar navegador');
         expect(conteudo).toContain('PID=43210');
         expect(conteudo).toContain('Chrome/130.0.0.0');
     });
@@ -94,7 +105,13 @@ describe('browser-launcher', () => {
             iniciarNavegadorComDiagnostico(
                 fakePuppeteer,
                 { headless: false, args: ['--start-maximized'] },
-                { nomeBot: 'Restituicao IPVA', logTotal, diretorioLogs: tempLogsDir, executarProbes: false }
+                {
+                    nomeBot: 'Restituicao IPVA',
+                    logTotal,
+                    diretorioLogs: tempLogsDir,
+                    executarProbes: false,
+                    permitirFallbackSistema: false
+                }
             )
         ).rejects.toThrow('Timed out after waiting 30000ms');
 
@@ -102,12 +119,46 @@ describe('browser-launcher', () => {
         expect(fs.existsSync(erroTimeout.caminhoDebugNavegador)).toBe(true);
 
         const conteudo = fs.readFileSync(erroTimeout.caminhoDebugNavegador, 'utf8');
-        expect(conteudo).toContain('FALHA ao iniciar navegador');
+        expect(conteudo).toContain('FALHA (puppeteer-padrao) ao iniciar navegador');
         expect(conteudo).toContain('Erro Name: TimeoutError');
         expect(conteudo).toContain('Erro Message: Timed out after waiting 30000ms');
         expect(conteudo).toContain('"existe":false');
 
         expect(logs.some((l) => l.includes('Relatorio de diagnostico salvo em:'))).toBe(true);
         expect(logs.some((l) => l.includes(erroTimeout.caminhoDebugNavegador))).toBe(true);
+    });
+
+    test('usa fallback de navegador do sistema quando o launch padrao falha', async () => {
+        const erroTimeout = new Error('Timed out after waiting 60000ms');
+        erroTimeout.name = 'TimeoutError';
+
+        const fakeBrowserFallback = {
+            process: () => ({ pid: 99999, on: jest.fn() }),
+            wsEndpoint: () => 'ws://127.0.0.1:9333/devtools/browser/fallback',
+            version: async () => 'Chrome/158.0.0.0',
+            pages: jest.fn().mockResolvedValue([]),
+            newPage: jest.fn().mockResolvedValue({}),
+            on: jest.fn()
+        };
+
+        const fakePuppeteer = {
+            executablePath: () => process.execPath,
+            launch: jest.fn()
+                .mockRejectedValueOnce(erroTimeout)
+                .mockResolvedValueOnce(fakeBrowserFallback)
+        };
+
+        const logs = [];
+        const browser = await iniciarNavegadorComDiagnostico(
+            fakePuppeteer,
+            { headless: false, args: ['--start-maximized'] },
+            { nomeBot: 'Teste Fallback', logTotal: (m) => logs.push(m), diretorioLogs: tempLogsDir, executarProbes: false }
+        );
+
+        expect(browser).toBe(fakeBrowserFallback);
+        expect(fakePuppeteer.launch).toHaveBeenCalledTimes(2);
+        expect(fakeBrowserFallback.newPage).toHaveBeenCalledTimes(1);
+        expect(logs.some((l) => l.includes('Tentando fallback'))).toBe(true);
+        expect(logs.some((l) => l.includes('Navegador iniciado com sucesso via fallback'))).toBe(true);
     });
 });
